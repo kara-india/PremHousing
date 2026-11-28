@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as mapboxgl from 'mapbox-gl/esm';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { AlertTriangle, MapPin } from 'lucide-react';
+import { AlertTriangle, Info, MapPin } from 'lucide-react';
+import {
+  classifyLocalityScope,
+  formatLocalityDisplayName,
+  isMappableLocality,
+  isValidMiraBhayandarCoordinate,
+} from '../../lib/localities.js';
 import { geocodeLocalities, hasMapboxToken, isMapboxResourceError, mapboxAccessToken } from '../../lib/mapbox.js';
 import './LocalityMap.css';
 
@@ -12,6 +18,7 @@ function normalizeLocalities(localities) {
   localities.forEach((locality) => {
     const name = locality?.name?.trim();
     if (!name) return;
+    if (locality?.mappable === false || !isMappableLocality(name)) return;
     const current = byName.get(name) ?? { name, count: 0 };
     current.count += Number(locality.count) || 0;
     byName.set(name, current);
@@ -110,6 +117,7 @@ function LocalityMap({ localities = [], selectedLocality = '', onSelectLocality 
     markersRef.current = [];
     const countByName = new Map(normalized.map(({ name, count }) => [name, count]));
     geocoded.forEach(({ name, longitude, latitude }) => {
+      if (!isValidMiraBhayandarCoordinate(longitude, latitude)) return;
       const count = countByName.get(name) ?? 0;
       const markerElement = document.createElement('button');
       markerElement.type = 'button';
@@ -118,7 +126,7 @@ function LocalityMap({ localities = [], selectedLocality = '', onSelectLocality 
       markerElement.setAttribute('aria-label', `${name}, approximate locality centre${count ? `, ${count} matching published ${count === 1 ? 'property' : 'properties'}` : ', no matching published properties'}`);
       markerElement.title = `${name} · approximate locality centre`;
       markerElement.addEventListener('click', () => selectLocalityRef.current?.(name));
-      const marker = new mapboxgl.Marker({ element: markerElement, anchor: 'center' }).setLngLat([longitude, latitude]).addTo(map);
+      const marker = new mapboxgl.Marker({ element: markerElement, anchor: 'center' }).setLngLat([Number(longitude), Number(latitude)]).addTo(map);
       markersRef.current.push(marker);
     });
     return undefined;
@@ -127,11 +135,14 @@ function LocalityMap({ localities = [], selectedLocality = '', onSelectLocality 
   useEffect(() => {
     const map = mapRef.current;
     const selected = geocoded.find((point) => point.name === selectedLocality);
-    if (map && selected && mapState === 'ready') {
+    if (map && selected && isValidMiraBhayandarCoordinate(selected.longitude, selected.latitude) && mapState === 'ready') {
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      map.easeTo({ center: [selected.longitude, selected.latitude], zoom: Math.max(map.getZoom(), 12), duration: reduceMotion ? 0 : 500 });
+      map.easeTo({ center: [Number(selected.longitude), Number(selected.latitude)], zoom: Math.max(map.getZoom(), 12), duration: reduceMotion ? 0 : 500 });
     }
   }, [geocoded, mapState, selectedLocality]);
+
+  const selectedUnplotted = Boolean(selectedLocality) && !isMappableLocality(selectedLocality);
+  const selectedScope = classifyLocalityScope(selectedLocality);
 
   const locationMessage = geocodeState === 'loading'
     ? 'Looking up locality coordinates…'
@@ -152,6 +163,7 @@ function LocalityMap({ localities = [], selectedLocality = '', onSelectLocality 
     </div>}
     {hasMapboxToken && geocodeState === 'loading' && <div className="locality-map-overlay" role="status"><span className="map-loading-dot" /> {locationMessage}</div>}
     {hasMapboxToken && geocodeState === 'partial' && <div className="locality-map-overlay" role="status"><AlertTriangle size={16} /> {locationMessage}</div>}
+    {hasMapboxToken && selectedUnplotted && <div className="locality-map-overlay map-info" role="status"><Info size={16} aria-hidden="true" /> <span>{formatLocalityDisplayName(selectedLocality)} listings are shown in the list; {selectedScope === 'market' ? 'market-wide' : 'broad or unspecified'} entries are not plotted to a single neighbourhood pin.</span></div>}
     {hasMapboxToken && mapState === 'error' && <div className="locality-map-overlay map-error" role="status"><AlertTriangle size={16} /> Map tiles could not load. Use the locality list beside the map. <button type="button" onClick={() => { setMapState('loading'); setMapRetryCount((count) => count + 1); }}>Retry map</button></div>}
     {(geocodeState === 'ready' || geocodeState === 'partial') && <p className="locality-map-note">Mapbox Geocoding · approximate locality centres only; not property locations</p>}
   </div>;

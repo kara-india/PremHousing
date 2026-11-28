@@ -2,7 +2,11 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, Compass, Info, List, Map as MapIcon, MapPin, Search, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { SiteFooter, SiteHeader } from '../SiteChrome.jsx';
-import { LOCALITY_NAMES } from '../../lib/localities.js';
+import {
+  filterPropertiesByLocality,
+  formatLocalityDisplayName,
+  summarizePropertiesByLocality,
+} from '../../lib/localities.js';
 import { fetchAllPages } from '../../lib/pagination.js';
 import { supabase } from '../../lib/supabase.js';
 import './LocalityInsightsPage.css';
@@ -83,17 +87,14 @@ export function LocalityInsightsExplorer({ embedded = false }) {
     return true;
   }), [records, transaction, propertyType, budget, bedrooms]);
 
-  const localitySummaries = useMemo(() => {
-    const counts = new Map();
-    filteredProperties.forEach((property) => {
-      const name = property.locality?.name;
-      if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
-    });
-    return [...new Set([...LOCALITY_NAMES, ...counts.keys()])].map((name) => ({ name, count: counts.get(name) ?? 0 }));
-  }, [filteredProperties]);
+  const localitySummaries = useMemo(
+    () => summarizePropertiesByLocality(filteredProperties),
+    [filteredProperties],
+  );
 
   const selectedProfile = profiles.find((profile) => profile.id === profileId) ?? profiles[0];
-  const selectedProperties = filteredProperties.filter((property) => property.locality?.name === selectedLocality);
+  const selectedProperties = filterPropertiesByLocality(filteredProperties, selectedLocality);
+  const selectedLocalityDisplay = formatLocalityDisplayName(selectedLocality);
 
   function toggleComparisonLocality(name) {
     setComparisonLocalities((current) => {
@@ -151,7 +152,7 @@ export function LocalityInsightsExplorer({ embedded = false }) {
             : <div className="locality-map-loading" role="status">Map loads as you reach locality insights.</div>}
           </div>}
           {view === 'list' && <div className="insights-locality-list" aria-label="Localities and matching property counts">
-            {localitySummaries.map(({ name, count }) => <button key={name} type="button" className={selectedLocality === name ? 'selected' : ''} aria-pressed={selectedLocality === name} onClick={() => setSelectedLocality(name)}><span><MapPin size={15} />{name}</span><b>{count} {count === 1 ? 'property' : 'properties'}</b></button>)}
+            {localitySummaries.map(({ key, label, shortLabel, count }) => <button key={key} type="button" title={label} className={selectedLocality === key ? 'selected' : ''} aria-pressed={selectedLocality === key} onClick={() => setSelectedLocality(key)}><span><MapPin size={15} />{shortLabel}</span><b>{count} {count === 1 ? 'property' : 'properties'}</b></button>)}
           </div>}
           <p className="insights-map-legend"><span><i /> Published property count by locality</span><span>Mapbox · approximate centres, not property pins</span></p>
           <section className="insights-compare" aria-labelledby="insights-compare-title">
@@ -162,12 +163,12 @@ export function LocalityInsightsExplorer({ embedded = false }) {
             <p className="insights-compare-help">Choose up to three localities to compare matching published PREM listings under your current filters.</p>
             <fieldset className="insights-compare-options">
               <legend className="visually-hidden">Localities to compare</legend>
-              {localitySummaries.map(({ name, count }) => {
-                const checked = comparisonLocalities.includes(name);
+              {localitySummaries.map(({ key, label, shortLabel, count }) => {
+                const checked = comparisonLocalities.includes(key);
                 const disabled = !checked && comparisonLocalities.length >= 3;
-                return <label className={`insights-compare-option${checked ? ' selected' : ''}`} key={name}>
-                  <input type="checkbox" checked={checked} disabled={disabled} onChange={() => toggleComparisonLocality(name)} />
-                  <span>{name}</span>
+                return <label className={`insights-compare-option${checked ? ' selected' : ''}`} key={key} title={label}>
+                  <input type="checkbox" checked={checked} disabled={disabled} onChange={() => toggleComparisonLocality(key)} />
+                  <span>{shortLabel}</span>
                   <small>{loadState === 'ready' ? `${count} ${count === 1 ? 'match' : 'matches'}` : loadState === 'loading' ? 'Loading' : 'Unavailable'}</small>
                 </label>;
               })}
@@ -175,10 +176,10 @@ export function LocalityInsightsExplorer({ embedded = false }) {
             {comparisonLocalities.length < 2
               ? <p className="insights-compare-empty">Select one more locality to see a side-by-side inventory comparison.</p>
               : <div className="insights-compare-grid" aria-label="Published PREM inventory comparison">
-                {comparisonLocalities.map((name) => {
-                  const summary = localitySummaries.find((item) => item.name === name);
-                  return <article className="insights-compare-card" key={name}>
-                    <h3>{name}</h3>
+                {comparisonLocalities.map((key) => {
+                  const summary = localitySummaries.find((item) => item.key === key);
+                  return <article className="insights-compare-card" key={key}>
+                    <h3>{summary?.label ?? formatLocalityDisplayName(key)}</h3>
                     <strong>{loadState === 'ready' ? summary?.count ?? 0 : '—'}</strong>
                     <span>matching published {summary?.count === 1 ? 'listing' : 'listings'}</span>
                   </article>;
@@ -189,7 +190,7 @@ export function LocalityInsightsExplorer({ embedded = false }) {
         </div>
 
         <aside className="insights-evidence" id="locality-results">
-          <div className="insights-panel-heading"><span className="eyebrow">LOCALITY SNAPSHOT</span><h2>{selectedLocality}</h2><p>Within your current budget and property filters.</p></div>
+          <div className="insights-panel-heading"><span className="eyebrow">LOCALITY SNAPSHOT</span><h2>{selectedLocalityDisplay}</h2><p>Within your current budget and property filters.</p></div>
           <div className="insights-stat"><span>Matching published properties</span><strong>{loadState === 'ready' ? selectedProperties.length : '—'}</strong></div>
           <div className="insights-selected-records">
             {selectedProperties.slice(0, 5).map((property) => <Link to={`/properties/${property.id}`} className="insights-property" key={property.id}>
@@ -200,7 +201,7 @@ export function LocalityInsightsExplorer({ embedded = false }) {
             {loadState === 'loading' && <p className="insights-empty">Loading current PREM listings…</p>}
             {loadState === 'error' && <p className="insights-empty" role="alert">Published inventory could not be loaded. Please try again later.</p>}
             {loadState === 'unavailable' && <p className="insights-empty">The property database is not configured for this deployment.</p>}
-            {loadState === 'ready' && selectedProperties.length === 0 && <p className="insights-empty">No published property matches these filters in {selectedLocality}.</p>}
+            {loadState === 'ready' && selectedProperties.length === 0 && <p className="insights-empty">No published property matches these filters in {selectedLocalityDisplay}.</p>}
             {selectedProperties.length > 5 && <Link className="insights-view-all" to="/#search">Browse all {selectedProperties.length} properties <ArrowRight size={14} /></Link>}
           </div>
           <div className="insights-evidence-note"><Info size={16} /><div><strong>Evidence available today</strong><p>Property details and published inventory counts only. This is not a sale-price index, transaction record or forecast.</p></div></div>
