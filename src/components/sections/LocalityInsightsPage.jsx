@@ -156,7 +156,7 @@ export function LocalityInsightsExplorer({ embedded = false }) {
         </aside>
 
         <div className="insights-map-column">
-          <div className="insights-result-context"><div><span className="eyebrow">{selectedProfile.title}</span><strong aria-live="polite" aria-atomic="true">{loadState === 'loading' ? 'Loading published properties…' : loadState === 'error' ? 'Published properties could not be loaded' : loadState === 'unavailable' ? 'Inventory is unavailable' : `${filteredProperties.length} matching ${filteredProperties.length === 1 ? 'property' : 'properties'}`}</strong></div><span>Locality centres are approximate</span></div>
+          <div className="insights-result-context"><div><span className="eyebrow">{selectedProfile.title}</span><strong aria-live="polite" aria-atomic="true">{loadState === 'loading' ? 'Loading published properties…' : loadState === 'error' ? 'Published properties could not be loaded' : loadState === 'unavailable' ? 'Inventory is unavailable' : `${filteredProperties.length} matching ${filteredProperties.length === 1 ? 'property' : 'properties'}`}</strong></div><span>Map points require reviewed coordinates</span></div>
           <div className="insights-map-controls">
             <div className="insights-layer-label"><Compass size={15} /><span>PREM published inventory by locality</span></div>
             <div className="property-view-toggle" role="group" aria-label="Locality view">
@@ -172,7 +172,7 @@ export function LocalityInsightsExplorer({ embedded = false }) {
           {view === 'list' && <div className="insights-locality-list" aria-label="Localities and matching property counts">
             {localitySummaries.map(({ key, label, shortLabel, count }) => <button key={key} type="button" title={label} className={selectedLocality === key ? 'selected' : ''} aria-pressed={selectedLocality === key} onClick={() => setSelectedLocality(key)}><span><MapPin size={15} />{shortLabel}</span><b>{count} {count === 1 ? 'property' : 'properties'}</b></button>)}
           </div>}
-          <p className="insights-map-legend"><span><i /> Published property count by locality</span><span>Mapbox · approximate centres, not property pins</span></p>
+          <p className="insights-map-legend"><span><i /> Counts use PREM locality labels</span><span>No individual property locations are plotted</span></p>
           <section className="insights-compare" aria-labelledby="insights-compare-title">
             <div className="insights-compare-heading">
               <div><span className="eyebrow">CATALOGUE COMPARISON</span><h2 id="insights-compare-title">Compare areas</h2></div>
@@ -228,7 +228,7 @@ export function LocalityInsightsExplorer({ embedded = false }) {
           {recordCount > records.length && <p className="insights-cap-note">Showing the first {records.length} of {recordCount} published records.</p>}
         </aside>
       </section>
-      <section className="insights-footnote wrap"><p>Map markers locate named areas approximately. They do not identify a building, property boundary, travel distance, amenity, or investment outcome.</p></section>
+      <section className="insights-footnote wrap"><p>A locality point appears only when PREM has a reviewed coordinate and source. The map never identifies a building, property boundary, travel distance, amenity, or investment outcome.</p></section>
   </>;
 }
 

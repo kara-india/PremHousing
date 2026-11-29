@@ -118,7 +118,7 @@ function PropertyResults({ state, properties, count, onEnquire }) {
     </div>
 
     <div className="property-explorer-toolbar">
-      <span className="property-explorer-context">Map points show approximate locality centres, never individual building locations.</span>
+      <span className="property-explorer-context">Locality points appear only when coordinates and sources are reviewed; individual property locations are never shown.</span>
       <div className="property-view-toggle" role="group" aria-label="Explorer view">
         <button type="button" className={view === 'map' ? 'active' : ''} aria-pressed={view === 'map'} onClick={() => setView('map')}><MapIcon size={15} /> Map</button>
         <button type="button" className={view === 'list' ? 'active' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={15} /> List</button>
