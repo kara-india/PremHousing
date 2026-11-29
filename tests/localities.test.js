@@ -63,7 +63,7 @@ test('summarizePropertiesByLocality counts broad, neighbourhood, zero-inventory,
 
   assert.equal(byKey.get('Mira Road East').count, 1);
   assert.equal(byKey.get('Mira Road East').scope, 'neighbourhood');
-  assert.equal(byKey.get('Mira Road East').mappable, true);
+  assert.equal(byKey.get('Mira Road East').mappable, false);
 
   assert.equal(byKey.get('Ketkipada').count, 0);
   assert.equal(byKey.get('Mira Bhayandar').mappable, false);

@@ -10,25 +10,31 @@ export const LOCALITY_NAMES = [
 
 export const UNSPECIFIED_LOCALITY_KEY = '__unspecified__';
 
+const DEFAULT_LOCALITY_DIRECTORY = LOCALITY_NAMES.filter((name) =>
+  !['Mira Road', 'Mira Bhayandar'].includes(name),
+);
+
 const MIRA_BHAYANDAR_LON_RANGE = [72.65, 73.03];
 const MIRA_BHAYANDAR_LAT_RANGE = [19.08, 19.48];
 
 /**
  * Classify a locality label into a geographic specificity scope.
- * Broad ("Mira Road") and market-level ("Mira Bhayandar") labels are kept distinct
- * from verified neighbourhood labels so they are not plotted as a single pin.
+ * Broad and market-level labels remain distinct. A non-broad name is a
+ * neighbourhood candidate only when it comes from the supplied locality
+ * directory; names from property text alone remain unverified.
  */
-export function classifyLocalityScope(name) {
+export function classifyLocalityScope(name, localityDirectory = DEFAULT_LOCALITY_DIRECTORY) {
   const trimmed = typeof name === 'string' ? name.trim() : '';
   if (!trimmed || trimmed === UNSPECIFIED_LOCALITY_KEY) return 'unspecified';
   const normalized = trimmed.toLowerCase().replace(/\s+/g, ' ');
   if (normalized === 'mira road') return 'broad';
   if (normalized === 'mira bhayandar' || normalized === 'mira-bhayandar') return 'market';
-  return 'neighbourhood';
+  const knownNames = new Set(localityDirectory.map((value) => value.toLowerCase().replace(/\s+/g, ' ')));
+  return knownNames.has(normalized) ? 'neighbourhood' : 'unverified';
 }
 
-export function isMappableLocality(name) {
-  return classifyLocalityScope(name) === 'neighbourhood';
+export function isMappableLocality(name, localityDirectory = DEFAULT_LOCALITY_DIRECTORY) {
+  return classifyLocalityScope(name, localityDirectory) === 'neighbourhood';
 }
 
 export function formatLocalityDisplayName(name) {
@@ -67,7 +73,7 @@ export function summarizePropertiesByLocality(properties = [], baseNames = LOCAL
   }
 
   return orderedKeys.map((key) => {
-    const scope = classifyLocalityScope(key);
+    const scope = classifyLocalityScope(key, baseNames);
     const displayBase = key === UNSPECIFIED_LOCALITY_KEY ? 'Unspecified locality' : key;
     return {
       key,
@@ -75,7 +81,9 @@ export function summarizePropertiesByLocality(properties = [], baseNames = LOCAL
       label: formatLocalityDisplayName(key),
       shortLabel: formatLocalityShortLabel(key),
       scope,
-      mappable: scope === 'neighbourhood',
+      // Coordinates and their verification metadata are carried separately.
+      // A locality name alone never authorizes a map point.
+      mappable: false,
       count: counts.get(key) ?? 0,
     };
   });
@@ -96,4 +104,28 @@ export function isValidMiraBhayandarCoordinate(longitude, latitude) {
     && lat >= MIRA_BHAYANDAR_LAT_RANGE[0]
     && lat <= MIRA_BHAYANDAR_LAT_RANGE[1]
   );
+}
+
+/**
+ * Keep only explicitly reviewed locality points. A location name and an
+ * in-region coordinate are not sufficient proof that the point represents it.
+ */
+export function getVerifiedLocalityPoints(localities = [], localityDirectory) {
+  const knownLocalities = localityDirectory ?? DEFAULT_LOCALITY_DIRECTORY;
+  return localities.flatMap((locality) => {
+    if (!locality || typeof locality.name !== 'string' || !locality.name.trim()) return [];
+    // Never trust a caller-supplied scope alone: the label must also exist in
+    // the separately supplied directory of known locality records.
+    if (!isMappableLocality(locality.name, knownLocalities)) return [];
+    if (locality.coordinateVerified !== true) return [];
+    if (typeof locality.coordinateSource !== 'string' || !locality.coordinateSource.trim()) return [];
+    if (!isValidMiraBhayandarCoordinate(locality.longitude, locality.latitude)) return [];
+    return [{
+      name: locality.name.trim(),
+      count: Number(locality.count) || 0,
+      longitude: Number(locality.longitude),
+      latitude: Number(locality.latitude),
+      coordinateSource: locality.coordinateSource.trim(),
+    }];
+  });
 }

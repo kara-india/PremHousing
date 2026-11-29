@@ -2,11 +2,14 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, BedDouble, List, Map as MapIcon, MapPin, Ruler, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
+  LOCALITY_NAMES,
   filterPropertiesByLocality,
   formatLocalityDisplayName,
   getPropertyLocalityKey,
   summarizePropertiesByLocality,
 } from '../../lib/localities.js';
+import { fetchLocalityDirectory } from '../../lib/localityDirectory.js';
+import { supabase } from '../../lib/supabase.js';
 import './PropertyResults.css';
 
 const LocalityMap = lazy(() => import('../explorers/LocalityMap.jsx'));
@@ -56,6 +59,8 @@ function PropertyResults({ state, properties, count, onEnquire }) {
   const [view, setView] = useState('map');
   const [selectedLocality, setSelectedLocality] = useState('');
   const [expandedListKey, setExpandedListKey] = useState('');
+  const [localityNames, setLocalityNames] = useState(LOCALITY_NAMES);
+  const [directoryState, setDirectoryState] = useState('loading');
   const mapViewportRef = useRef(null);
   const [mapActivated, setMapActivated] = useState(() => typeof window !== 'undefined' && !('IntersectionObserver' in window));
 
@@ -72,12 +77,28 @@ function PropertyResults({ state, properties, count, onEnquire }) {
     return () => observer.disconnect();
   }, [mapActivated, view]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    fetchLocalityDirectory(supabase, controller.signal).then((names) => {
+      if (!active) return;
+      setLocalityNames(names.length ? names : LOCALITY_NAMES);
+      setDirectoryState(names.length ? 'ready' : 'fallback');
+    }).catch((error) => {
+      if (active && error?.name !== 'AbortError') setDirectoryState('fallback');
+    });
+    return () => { active = false; controller.abort(); };
+  }, []);
+
   function selectLocality(name) {
     setSelectedLocality(name);
     setExpandedListKey('');
   }
 
-  const localityCounts = useMemo(() => summarizePropertiesByLocality(properties), [properties]);
+  const localityCounts = useMemo(
+    () => summarizePropertiesByLocality(properties, localityNames),
+    [properties, localityNames],
+  );
 
   const matchingProperties = filterPropertiesByLocality(properties, selectedLocality);
   const selectedLocalityDisplay = selectedLocality ? formatLocalityDisplayName(selectedLocality) : '';
@@ -113,6 +134,7 @@ function PropertyResults({ state, properties, count, onEnquire }) {
       <div className="property-explorer-results">
         <div className="property-explorer-localities" aria-label="Published property count by locality">
           <p>{state === 'ready' ? 'MATCHES BY LOCALITY' : 'MIRA-BHAYANDAR LOCALITIES'}</p>
+          {directoryState === 'fallback' && <p className="property-results-message" role="status">The locality directory could not load; showing known areas and current property results.</p>}
           <div className="property-locality-chips">
             {localityCounts.map(({ key, label, shortLabel, count: localityCount }) => <button key={key} type="button" title={label} className={selectedLocality === key ? 'selected' : ''} aria-pressed={selectedLocality === key} onClick={() => selectLocality(selectedLocality === key ? '' : key)}>
               <span>{shortLabel}</span>{state === 'ready' && <b>{localityCount}</b>}

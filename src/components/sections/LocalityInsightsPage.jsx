@@ -3,11 +3,13 @@ import { ArrowRight, Check, Compass, Info, List, Map as MapIcon, MapPin, Search,
 import { Link } from 'react-router-dom';
 import { SiteFooter, SiteHeader } from '../SiteChrome.jsx';
 import {
+  LOCALITY_NAMES,
   filterPropertiesByLocality,
   formatLocalityDisplayName,
   summarizePropertiesByLocality,
 } from '../../lib/localities.js';
 import { fetchAllPages } from '../../lib/pagination.js';
+import { fetchLocalityDirectory } from '../../lib/localityDirectory.js';
 import { supabase } from '../../lib/supabase.js';
 import './LocalityInsightsPage.css';
 
@@ -25,6 +27,8 @@ const inventoryPageSize = 500;
 
 export function LocalityInsightsExplorer({ embedded = false }) {
   const [records, setRecords] = useState([]);
+  const [localityNames, setLocalityNames] = useState(LOCALITY_NAMES);
+  const [directoryState, setDirectoryState] = useState('loading');
   const [recordCount, setRecordCount] = useState(0);
   const [loadState, setLoadState] = useState('loading');
   const [profileId, setProfileId] = useState('standard');
@@ -65,6 +69,19 @@ export function LocalityInsightsExplorer({ embedded = false }) {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    fetchLocalityDirectory(supabase, controller.signal).then((names) => {
+      if (!active) return;
+      setLocalityNames(names.length ? names : LOCALITY_NAMES);
+      setDirectoryState(names.length ? 'ready' : 'fallback');
+    }).catch((error) => {
+      if (active && error?.name !== 'AbortError') setDirectoryState('fallback');
+    });
+    return () => { active = false; controller.abort(); };
+  }, []);
+
+  useEffect(() => {
     if (view !== 'map' || mapActivated || !mapViewportRef.current || !('IntersectionObserver' in window)) return undefined;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
@@ -88,8 +105,8 @@ export function LocalityInsightsExplorer({ embedded = false }) {
   }), [records, transaction, propertyType, budget, bedrooms]);
 
   const localitySummaries = useMemo(
-    () => summarizePropertiesByLocality(filteredProperties),
-    [filteredProperties],
+    () => summarizePropertiesByLocality(filteredProperties, localityNames),
+    [filteredProperties, localityNames],
   );
 
   const selectedProfile = profiles.find((profile) => profile.id === profileId) ?? profiles[0];
@@ -147,6 +164,7 @@ export function LocalityInsightsExplorer({ embedded = false }) {
               <button type="button" className={view === 'list' ? 'active' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={15} /> List</button>
             </div>
           </div>
+          {directoryState === 'fallback' && <p className="insights-empty" role="status">The locality directory could not load; showing known areas and current property results.</p>}
           {view === 'map' && <div className="insights-map" ref={mapViewportRef}>{mapActivated
             ? <Suspense fallback={<div className="locality-map-loading" role="status">Preparing locality map…</div>}><LocalityMap localities={localitySummaries} selectedLocality={selectedLocality} onSelectLocality={setSelectedLocality} /></Suspense>
             : <div className="locality-map-loading" role="status">Map loads as you reach locality insights.</div>}
